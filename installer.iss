@@ -31,6 +31,10 @@ Name: "ptbr"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
 [Tasks]
 Name: "startup"; Description: "Iniciar com o Windows"
 
+[InstallDelete]
+; versões antigas deixavam partes do Qt e o numpy que o app não usa mais; a pasta volta inteira em [Files]
+Type: filesandordirs; Name: "{app}\_internal"
+
 [Files]
 Source: "dist\BateriaBT\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
