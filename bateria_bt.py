@@ -488,20 +488,31 @@ def taskbar_visible(bar):
     return bar.top < user32.GetSystemMetrics(1) - 6  # SM_CYSCREEN
 
 
-_uia = None
+_uia = _uia_cond = _wb_cache = None
+WB_MAX_AGE = 30  # s: o texto do clima cresce/encolhe sem a barra mudar
 
 
-def widgets_button(tb):
+def widgets_button(tb, key):
+    """Botão de clima guardado: a consulta ao Explorer (UI Automation, síncrona na thread da interface) só se
+    repete quando a barra muda (`key`) ou passa de WB_MAX_AGE, e não a cada 2 s como antes."""
+    global _wb_cache
+    now = time.monotonic()
+    if _wb_cache is None or _wb_cache[0] != (tb, key) or now - _wb_cache[1] > WB_MAX_AGE:
+        _wb_cache = ((tb, key), now, _widgets_button_uia(tb))
+    return _wb_cache[2]
+
+
+def _widgets_button_uia(tb):
     """(esquerda, direita) em px físicos do botão de clima/Widgets da barra, ou None."""
-    global _uia
+    global _uia, _uia_cond
     try:
-        from comtypes.client import CreateObject, GetModule
-        GetModule("UIAutomationCore.dll")
-        from comtypes.gen.UIAutomationClient import CUIAutomation, IUIAutomation
         if _uia is None:
+            from comtypes.client import CreateObject, GetModule
+            GetModule("UIAutomationCore.dll")
+            from comtypes.gen.UIAutomationClient import CUIAutomation, IUIAutomation
             _uia = CreateObject(CUIAutomation, interface=IUIAutomation)
-        cond = _uia.CreatePropertyCondition(30011, "WidgetsButton")  # UIA_AutomationIdPropertyId
-        el = _uia.ElementFromHandle(tb).FindFirst(4, cond)  # TreeScope_Descendants
+            _uia_cond = _uia.CreatePropertyCondition(30011, "WidgetsButton")  # UIA_AutomationIdPropertyId
+        el = _uia.ElementFromHandle(tb).FindFirst(4, _uia_cond)  # TreeScope_Descendants
         r = el.CurrentBoundingRectangle if el else None
         return (r.left, r.right) if r and r.right > r.left else None
     except Exception:
@@ -631,7 +642,7 @@ class TaskbarWidget(QWidget):
         self.keep.start()
         self.follow = QTimer(self, interval=150, timeout=self.sync_shown)  # some junto com a barra
         self.follow.start()
-        self.tick = QTimer(self, interval=50, timeout=self.update)  # piscar e brilho de carga
+        self.tick = QTimer(self, interval=120, timeout=self.update)  # piscar e brilho de carga (~8 quadros/s bastam)
         self._now = time.monotonic()
 
     def sync_shown(self):
@@ -909,7 +920,8 @@ class TaskbarWidget(QWidget):
         if self.did is not None:
             offset = self.app.split_offset(self, offset)
         x = right - offset - self.width()
-        wb = widgets_button(tb)  # não cobre o clima, que cresce/encolhe com o texto e a bandeja
+        # não cobre o clima, que cresce/encolhe com o texto e a bandeja
+        wb = widgets_button(tb, (bar.left, bar.top, bar.right, bar.bottom, notify.left))
         if wb and x < wb[1] / dpr and x + self.width() > wb[0] / dpr:
             x = wb[0] / dpr - self.width() - 4
         x = max(bar.left / dpr, min(x, right - self.width()))
