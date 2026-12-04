@@ -182,6 +182,27 @@ class BluetoothReader(QObject):
         threading.Thread(target=run, daemon=True).start()
 
 
+class DeviceWatcher(QObject):
+    """Aviso do Windows quando um aparelho HID liga, desliga, conecta ou sai (receptor USB e Bluetooth,
+    que também aparece como HID). Os callbacks vêm de outra thread; o sinal chega na thread do Qt."""
+    changed = Signal()
+    HID = 'System.Devices.InterfaceClassGuid:="{4D1E55B2-F16F-11CF-88CB-001111000030}"'
+
+    def __init__(self):
+        super().__init__()
+        self.ready = False  # a lista inicial também chega como "added": só avisa depois dela
+        self.w = DeviceInformation.create_watcher(self.HID, [], DeviceInformationKind.DEVICE_INTERFACE)
+        poke = lambda *_: self.ready and self.changed.emit()
+        self.w.add_added(poke)
+        self.w.add_updated(poke)
+        self.w.add_removed(poke)
+        self.w.add_enumeration_completed(lambda *_: setattr(self, "ready", True))
+        self.w.start()
+
+    def stop(self):
+        self.w.stop()
+
+
 # ---------- fonte 2: Logitech G HUB (WebSocket local) ----------
 class GHubReader(QObject):
     """Lê bateria pelo WebSocket do G HUB (ws://127.0.0.1:9010). Sem G HUB, fica vazio."""
@@ -1805,6 +1826,14 @@ class App:
         self.vendor.done.connect(lambda d: self.on_source("vendor", d))
         self.timer = QTimer(interval=INTERVAL_MS, timeout=self.refresh)
         self.timer.start()
+        # um aparelho que conecta dispara vários avisos seguidos: relê uma vez, 2 s depois do último
+        self.poke = QTimer(singleShot=True, interval=2000, timeout=self.refresh)
+        try:
+            self.watcher = DeviceWatcher()
+            self.watcher.changed.connect(self.poke.start)
+            qapp.aboutToQuit.connect(self.watcher.stop)
+        except Exception as e:  # sem aviso do Windows, a releitura a cada 60 s continua valendo
+            print("erro observador:", e, file=sys.stderr)
         self.hist_timer = QTimer(interval=300_000, timeout=self.flush_history)  # grava o histórico a cada 5 min
         self.hist_timer.start()
         qapp.aboutToQuit.connect(self.flush_history)
