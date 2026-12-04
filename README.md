@@ -77,6 +77,12 @@ O resultado fica em `dist\`:
 - `BateriaBT\`: a pasta com o `BateriaBT.exe`, para usar sem instalar. Sem o Inno Setup, o `build.ps1`
   gera só essa pasta.
 
+Para testar o instalador gerado (instala, confere, desinstala e reabre o app pelo Python se ele estava aberto):
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\test-installer.ps1
+```
+
 O instalador e o .exe não são assinados: o Windows pode mostrar o aviso do SmartScreen ("Mais informações
 → Executar assim mesmo"), e com o Controle Inteligente de Aplicativos ligado eles são bloqueados.
 
